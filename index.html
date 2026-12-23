@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII generator</title>
+<style>
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #0C0E0D; color: #F1F1EC; font: 16px/1.5 system-ui, sans-serif; color-scheme: dark; accent-color: #E8743A; }
+main { display: grid; grid-template-columns: 1fr 360px; }
+aside, aside > div, form { display: grid; gap: 16px; align-content: start; }
+aside { padding: 24px; }
+.view { position: sticky; top: 0; height: 100vh; padding: 24px; display: grid; place-items: center; background: #0C0E0D; }
+h1, p { margin: 0; }
+h1 { font-size: 24px; }
+#status:empty { position: absolute; } 
+label { display: grid; }
+legend { padding: 0; }
+fieldset { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; border: 0; }
+fieldset label, .check { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+input[type=range] { width: 100%; min-height: 28px; margin: 0; }
+input:is([type=radio], [type=checkbox]) { width: 20px; height: 20px; margin: 0; }
+button, select, input[type=text] { min-height: 48px; max-width: 100%; padding: 8px 16px; border: 1px solid #9BA19F; background: #191C1B; color: inherit; font: inherit; cursor: pointer; }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 3px solid #E8743A; outline-offset: 2px; }
+#thumbnail { max-width: 100%; max-height: 240px; cursor: crosshair; touch-action: none; }
+#drawing { max-width: 100%; max-height: calc(100vh - 48px); }
+@media (max-width: 700px) {
+  main { display: block; }
+  .view { height: 42vh; padding: 8px; z-index: 1; }
+  #drawing { max-height: calc(42vh - 16px); }
+}
+</style>
+<main>
+<div class="view"><canvas id="drawing" tabindex="0" role="img" aria-label="The drawing. In blocks, arrows move on the floor, Page Up and Page Down change the height, and Enter applies the block."></canvas></div>
+<aside>
+  <h1>ASCII generator</h1>
+  <fieldset aria-label="What to draw">
+    <label><input type="radio" name="mode" value="photo" checked>Photo</label>
+    <label><input type="radio" name="mode" value="blocks">Blocks</label>
+    <label><input type="radio" name="mode" value="scene">Scene</label>
+  </fieldset>
+
+  <button id="open" class="photo blocks">Open an image or a saved object</button>
+  <input type="file" id="file" accept="image/*,.json" hidden>
+  <p id="status" role="status"></p>
+
+  <div class="photo">
+    <p>You can also drop or paste an image. Drag on it to crop.</p>
+    <canvas id="thumbnail" tabindex="0" role="img" aria-label="Your image. Arrows move the crop. Shift and arrows resize it."></canvas>
+    <button id="whole">Use the whole image</button>
+    <form id="settings">
+      <label>Midtones<input type="range" id="gamma" min="0.4" max="2" step="0.05" value="1"></label>
+      <label>Detail<input type="range" id="detail" min="0" max="1" step="0.05" value="0.5"></label>
+      <label>Outline<input type="range" id="outline" min="0" max="2" step="0.1" value="0.4"></label>
+      <label>Clean the background<input type="range" id="cutoff" min="0" max="0.6" step="0.02" value="0.06"></label>
+      <label class="check"><input type="checkbox" id="invert">Swap light and dark</label>
+      <label class="check"><input type="checkbox" id="dither">Smooth gradients</label>
+      <button type="reset">Reset settings</button>
+    </form>
+  </div>
+
+  <div class="blocks">
+    <fieldset>
+      <legend>A click on the object</legend>
+      <label><input type="radio" name="action" value="add" checked>Adds</label>
+      <label><input type="radio" name="action" value="accent">Adds in orange</label>
+      <label><input type="radio" name="action" value="cut">Cuts</label>
+    </fieldset>
+    <label>Width<input type="range" id="width" min="1" max="12" value="3"></label>
+    <label>Depth<input type="range" id="depth" min="1" max="12" value="3"></label>
+    <label>Height<input type="range" id="height" min="1" max="12" value="2"></label>
+    <div class="row">
+      <button id="undo">Undo</button>
+      <button id="redo">Redo</button>
+      <button id="rotate">Rotate</button>
+      <button id="clear">Clear</button>
+    </div>
+  </div>
+
+  <div class="scene">
+    <fieldset aria-label="Scene">
+      <label><input type="radio" name="scene" value="fire" checked>Fire</label>
+      <label><input type="radio" name="scene" value="water">Water</label>
+      <label><input type="radio" name="scene" value="sky">Sky</label>
+      <label><input type="radio" name="scene" value="glow">Glow</label>
+    </fieldset>
+    <label>Seed<input type="text" id="seed" value="1" autocomplete="off"></label>
+    <button id="random">Random seed</button>
+    <label>Level<input type="range" id="level" min="0.1" max="1" step="0.01" value="0.7"></label>
+    <label>Shape<select id="ratio">
+      <option value="1.7778">Wide</option>
+      <option value="1">Square</option>
+      <option value="0.5625">Tall</option>
+      <option value="4">Banner</option>
+    </select></label>
+  </div>
+
+  <label class="photo scene">Columns<input type="range" id="columns" min="30" max="220" value="110"></label>
+  <fieldset>
+    <legend>Ink</legend>
+    <label><input type="radio" name="ink" value="duo" checked>Orange and white</label>
+    <label><input type="radio" name="ink" value="orange">Orange</label>
+    <label><input type="radio" name="ink" value="white">White</label>
+    <label><input type="radio" name="ink" value="black">Black on white</label>
+  </fieldset>
+  <div class="row">
+    <button id="save-png">Save PNG</button>
+    <button id="save-svg">Save SVG</button>
+    <button id="save-txt">Save text</button>
+    <button id="save-json" class="blocks">Save object</button>
+  </div>
+</aside>
+</main>
+<script src="ascii.js"></script>
+<script>
+
+const THUMBNAIL_SIZE = 700;  // px on the longer side
+const MIN_CROP = 0.03;       // part of the image. A shorter drag counts as a click
+const KEYBOARD_STEP = 0.03;  // part of the image
+const KEY_MOVES = {
+  ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, -1, 0], ArrowDown: [0, 1, 0], PageUp: [0, 0, 1], PageDown: [0, 0, -1],
+};
+const FLOOR = boxOutline([0, 0, 0, SIZE, SIZE, 0]);
+const GUIDE_COLOR = '#9BA19F';
+
+const $ = id => document.getElementById(id);
+const getChoice = name => document.querySelector(`[name=${name}]:checked`).value;
+const between = (value, low, high) => Math.max(low, Math.min(high, value));
+const drawing = $('drawing'), thumbnail = $('thumbnail');
+
+
+let grid;
+let image, crop, pixels, gesture;    // photo
+let cubes, target, cursor;           // blocks
+let steps = [['add', 3, 3, 0, 8, 8, 5], ['cut', 7, 7, 3, 4, 4, 2], ['accent', 4, 4, 5, 3, 3, 3]];
+let undoList = [], redoList = [];
+
+const isWhole = () => crop.width === 1 && crop.height === 1;
+const isCutting = () => getChoice('action') === 'cut';
+
+function getNextBox() {
+  const size = ['width', 'depth', 'height'].map(id => +$(id).value);
+  return cursor ? trimBox([...cursor, ...size]) : placeBox(target, size, isCutting());
+}
+
+const DRAWERS = {
+  photo() {
+    if (!pixels) {
+      pixels = samplePixels(image, crop);
+      drawThumbnail();
+    }
+    const settings = { ink: getChoice('ink') };
+    for (const { id, type, checked, value } of $('settings').elements) if (id) settings[id] = type === 'checkbox' ? checked : +value;
+    return adjust(gridFromImage(pixels, +$('columns').value), settings);
+  },
+  blocks() {
+    cubes = buildCubes(steps);
+    $('undo').disabled = !undoList.length;
+    $('redo').disabled = !redoList.length;
+    return createObject(steps, true);
+  },
+  scene: () => createScene(getChoice('scene'), { seed: $('seed').value, level: +$('level').value, columns: +$('columns').value, ratio: +$('ratio').value }),
+};
+
+// at most one redraw per frame, however fast the person moves a control
+function oncePerFrame(draw) {
+  let request = 0;
+  return () => { request ||= requestAnimationFrame(() => { request = 0; draw(); }); };
+}
+
+// in blocks, the guides show the floor and where the next block goes
+function paint() {
+  const box = getChoice('mode') === 'blocks' && getNextBox();
+  const guides = getChoice('mode') === 'blocks' ? [[FLOOR, GUIDE_COLOR]] : [];
+  if (box) guides.push([boxOutline(box), isCutting() ? GUIDE_COLOR : COLORS.orange]);
+  toCanvas(grid, getChoice('ink'), drawing, guides);
+}
+
+const repaint = oncePerFrame(paint);
+const redraw = oncePerFrame(() => {
+  const mode = getChoice('mode');
+  for (const part of document.querySelectorAll('.photo, .blocks, .scene')) part.hidden = !part.classList.contains(mode);
+  grid = DRAWERS[mode]();
+  paint();
+});
+
+function drawThumbnail() {
+  const { width, height } = thumbnail;
+  const context = thumbnail.getContext('2d');
+  context.clearRect(0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
+  if (isWhole()) return;
+  const box = [crop.x * width, crop.y * height, crop.width * width, crop.height * height];
+  context.fillStyle = 'rgba(12,14,13,.7)';
+  context.beginPath();
+  context.rect(0, 0, width, height);
+  context.rect(...box);
+  context.fill('evenodd');
+  context.strokeStyle = COLORS.white;
+  context.lineWidth = 4;
+  context.strokeRect(...box);
+}
+
+// the first image: a sphere lit from one side
+function createSphere() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 600;
+  const context = canvas.getContext('2d');
+  const light = context.createRadialGradient(200, 190, 0, 300, 300, 250);
+  light.addColorStop(0, '#fff');
+  light.addColorStop(1, '#222');
+  context.fillStyle = light;
+  context.arc(300, 300, 250, 0, 2 * Math.PI);
+  context.fill();
+  return canvas;
+}
+
+
+function setMode(mode) {
+  document.querySelector(`[name=mode][value=${mode}]`).checked = true;
+  redraw();
+}
+
+function useImage(newImage) {
+  image = newImage;
+  const zoom = Math.min(1, THUMBNAIL_SIZE / Math.max(image.width, image.height));
+  thumbnail.width = Math.max(1, image.width * zoom);
+  thumbnail.height = Math.max(1, image.height * zoom);
+  setCrop();
+}
+
+async function openFile(file) {
+  try {
+    if (file?.name.endsWith('.json')) {
+      changeSteps(readSteps(await file.text()));
+      setMode('blocks');
+    } else {
+      useImage(await createImageBitmap(file));
+      setMode('photo');
+    }
+    $('status').textContent = '';
+  } catch {
+    $('status').textContent = 'That file did not open. Use an image, or an object saved here.';
+  }
+}
+
+// a saved object has no empty space around it
+const getFinalGrid = () => getChoice('mode') === 'blocks' ? createObject(steps) : grid;
+const OUTPUTS = {
+  png: () => new Promise(resolve => toCanvas(getFinalGrid(), getChoice('ink')).toBlob(resolve)),
+  svg: () => toSVG(getFinalGrid(), getChoice('ink')),
+  txt: () => toText(getFinalGrid()),
+  json: () => JSON.stringify(steps),
+};
+
+async function save(extension) {
+  const href = URL.createObjectURL(new Blob([await OUTPUTS[extension]()]));
+  Object.assign(document.createElement('a'), { href, download: `drawing.${extension}` }).click();
+}
+
+
+function setCrop(x = 0, y = 0, width = 1, height = 1) {
+  crop = { x, y, width, height };
+  pixels = null;
+  redraw();
+}
+
+function pointOnImage(event) {
+  const box = thumbnail.getBoundingClientRect();
+  return { x: between((event.clientX - box.left) / box.width, 0, 1), y: between((event.clientY - box.top) / box.height, 0, 1) };
+}
+
+// a drag inside the crop moves it. Anywhere else, it makes a new one
+function startDrag(event) {
+  const start = pointOnImage(event);
+  const isInside = start.x > crop.x && start.x < crop.x + crop.width && start.y > crop.y && start.y < crop.y + crop.height;
+  gesture = { start, before: crop, isMove: isInside && !isWhole() };
+  thumbnail.setPointerCapture(event.pointerId);
+}
+
+function dragCrop(event) {
+  if (!gesture) return;
+  const { start, before, isMove } = gesture;
+  const { x, y } = pointOnImage(event);
+  if (isMove) return setCrop(between(before.x + x - start.x, 0, 1 - before.width), between(before.y + y - start.y, 0, 1 - before.height), before.width, before.height);
+  const width = Math.abs(x - start.x), height = Math.abs(y - start.y);
+  if (Math.min(width, height) >= MIN_CROP) setCrop(Math.min(x, start.x), Math.min(y, start.y), width, height);
+}
+
+function cropWithKeyboard(event) {
+  if (!event.key.startsWith('Arrow')) return;
+  event.preventDefault();
+  const [moveX, moveY] = KEY_MOVES[event.key].map(direction => direction * KEYBOARD_STEP);
+  const { x, y, width, height } = crop;
+  if (event.shiftKey) setCrop(x, y, between(width + moveX, MIN_CROP, 1 - x), between(height + moveY, MIN_CROP, 1 - y));
+  else setCrop(between(x + moveX, 0, 1 - width), between(y + moveY, 0, 1 - height), width, height);
+}
+
+
+function changeSteps(newSteps) {
+  undoList.push(steps);
+  redoList = [];
+  steps = newSteps;
+  redraw();
+}
+
+function moveInHistory(from, to) {
+  if (!from.length) return;
+  to.push(steps);
+  steps = from.pop();
+  redraw();
+}
+
+const undo = () => moveInHistory(undoList, redoList);
+const redo = () => moveInHistory(redoList, undoList);
+
+function applyBlock() {
+  const box = getNextBox();
+  if (box) changeSteps([...steps, [getChoice('action'), ...box]]);
+}
+
+function pointAt(event) {
+  if (getChoice('mode') !== 'blocks') return;
+  const box = drawing.getBoundingClientRect();
+  const [width, height] = sizeOf(grid);
+  cursor = null;
+  target = findTarget(cubes, (event.clientX - box.left) / box.width * width - CELL_WIDTH + grid.left, (event.clientY - box.top) / box.height * height - CELL_HEIGHT + grid.top);
+  repaint();
+}
+
+function buildWithKeyboard(event) {
+  const move = KEY_MOVES[event.key];
+  if (getChoice('mode') !== 'blocks' || !move && event.key !== 'Enter') return;
+  event.preventDefault();
+  if (!move) return applyBlock();
+  cursor = (cursor || [5, 5, 0]).map((value, axis) => between(value + move[axis], 0, SIZE - 1));
+  repaint();
+}
+
+function useHistoryKey(event) {
+  if (getChoice('mode') !== 'blocks' || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+  event.preventDefault();
+  if (event.shiftKey) redo(); else undo();
+}
+
+
+document.oninput = redraw;
+document.onkeydown = useHistoryKey;
+document.ondragover = event => event.preventDefault();
+document.ondrop = event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); };
+document.onpaste = event => { if (event.clipboardData.files[0]) openFile(event.clipboardData.files[0]); };
+$('file').onchange = event => { if (event.target.files[0]) openFile(event.target.files[0]); };
+$('open').onclick = () => { $('file').value = ''; $('file').click(); };  // cleared, so the same file can be opened again
+$('settings').onreset = redraw;  // the redraw waits for the next frame, when the values are already back
+$('settings').onsubmit = event => event.preventDefault();
+$('whole').onclick = () => setCrop();
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+$('rotate').onclick = () => changeSteps(rotate(steps));
+$('clear').onclick = () => changeSteps([]);
+$('random').onclick = () => { $('seed').value = Math.floor(Math.random() * 100000); redraw(); };
+for (const extension in OUTPUTS) $(`save-${extension}`).onclick = () => save(extension);
+thumbnail.onpointerdown = startDrag;
+thumbnail.onpointermove = dragCrop;
+thumbnail.onlostpointercapture = () => { gesture = null; };
+thumbnail.onkeydown = cropWithKeyboard;
+drawing.onpointermove = pointAt;
+drawing.onpointerleave = () => { target = null; repaint(); };
+drawing.onclick = event => { pointAt(event); if (getChoice('mode') === 'blocks') applyBlock(); };
+drawing.onkeydown = buildWithKeyboard;
+calibrate();
+useImage(createSphere());
+</script>
+</html>
